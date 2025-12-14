@@ -1,0 +1,109 @@
+version: '3.8'
+
+services:
+  # PostgreSQL データベース
+  postgres:
+    image: postgres:15-alpine
+    container_name: booking-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-strapi}
+      POSTGRES_USER: ${POSTGRES_USER:-strapi}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-strapi}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    networks:
+      - booking-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-strapi}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Strapi CMS
+  strapi:
+    image: node:18-alpine
+    container_name: booking-strapi
+    restart: unless-stopped
+    working_dir: /app
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      DATABASE_CLIENT: postgres
+      DATABASE_HOST: postgres
+      DATABASE_PORT: 5432
+      DATABASE_NAME: ${POSTGRES_DB:-strapi}
+      DATABASE_USERNAME: ${POSTGRES_USER:-strapi}
+      DATABASE_PASSWORD: ${POSTGRES_PASSWORD:-strapi}
+      DATABASE_SSL: false
+      JWT_SECRET: ${JWT_SECRET:-changeThisToARandomString}
+      ADMIN_JWT_SECRET: ${ADMIN_JWT_SECRET:-changeThisToARandomString}
+      API_TOKEN_SALT: ${API_TOKEN_SALT:-changeThisToARandomString}
+      APP_KEYS: ${APP_KEYS:-changeThisToARandomString}
+    volumes:
+      - ./strapi-backend:/app
+      - strapi-node-modules:/app/node_modules
+    ports:
+      - "1337:1337"
+    networks:
+      - booking-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: sh -c "
+      if [ ! -d 'node_modules' ]; then
+        echo 'Installing dependencies...';
+        npm install;
+      fi &&
+      if [ ! -f '.env' ]; then
+        echo 'Creating .env file...';
+        echo 'HOST=0.0.0.0' > .env;
+        echo 'PORT=1337' >> .env;
+      fi &&
+      echo 'Starting Strapi...' &&
+      npm run develop
+      "
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:1337/_health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  # FastAPI アプリケーション
+  fastapi:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: booking-fastapi
+    restart: unless-stopped
+    environment:
+      STRAPI_URL: ${STRAPI_URL:-http://strapi:1337}
+      STRAPI_API_TOKEN: ${STRAPI_API_TOKEN}
+    ports:
+      - "8000:8000"
+    networks:
+      - booking-network
+    depends_on:
+      strapi:
+        condition: service_healthy
+    volumes:
+      - ./app:/app/app
+    healthcheck:
+      test: ["CMD", "python", "-c", "import requests; requests.get('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  postgres-data:
+    driver: local
+  strapi-node-modules:
+    driver: local
+
+networks:
+  booking-network:
+    driver: bridge
+

@@ -1,0 +1,33 @@
+version: '3.8'
+
+services:
+  postgres:
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-strapi}
+      POSTGRES_USER: ${POSTGRES_USER:-strapi}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-strapi}
+    volumes:
+      - postgres-data-prod:/var/lib/postgresql/data
+
+  strapi:
+    environment:
+      NODE_ENV: production
+    command: sh -c "
+      if [ ! -d 'node_modules' ]; then
+        npm install --production;
+      fi &&
+      npm run build &&
+      npm run start
+      "
+    restart: always
+
+  fastapi:
+    restart: always
+    environment:
+      - STRAPI_URL=${STRAPI_URL:-http://strapi:1337}
+      - STRAPI_API_TOKEN=${STRAPI_API_TOKEN}
+
+volumes:
+  postgres-data-prod:
+    driver: local
+

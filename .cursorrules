@@ -1,0 +1,4 @@
+This project uses the reservation architecture described in:
+docs/architecture.md
+
+Always follow this document when generating backend code.
